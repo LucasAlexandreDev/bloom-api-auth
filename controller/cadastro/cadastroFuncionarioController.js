@@ -1,0 +1,221 @@
+
+/*****************************************************************************
+ * Objetivo     : cadastrar funcionário, provisionar seu perfil e enviar convite de primeiro acesso
+ * Desenvolvedor: Lucas Alexandre da Silva
+ * Versão       : 1.2
+ *****************************************************************************/
+
+// --| Imports de bibliotecas |--
+const bcrypt = require('bcryptjs')
+
+// --| Imports de arquivos |--
+const conexao           = require('../../model/database_config/knexConfig')
+const usuarioDAO        = require('../../model/DAO/usuario/usuario')
+const credencialDAO     = require('../../model/DAO/credencial/credencial')
+const funcionarioDAO    = require('../../model/DAO/funcionario/funcionario')
+const recuperacaoDAO    = require('../../model/DAO/recuperacao_senha/recuperacao_senha')
+const perfilDAO         = require('../../model/DAO/tipo_perfil/tipo_perfil')
+const cargoDAO          = require('../../model/DAO/cargo/cargo')
+
+const { validarDadosFuncionario, normalizarEmail, dataCadastro } = require('../modulo/validacao')
+const { enviarConviteFuncionario } = require('../modulo/emailUtils')
+const { criarResposta, criarErroValidacao } = require('../modulo/configMessages')
+
+const {
+    PERFIL_FUNCIONARIO,
+    TEMPO_CODIGO_MINUTOS,
+    gerarCodigoNumerico,
+    criarErro,
+    dadosPublicosUsuario,
+    responderErroCadastro
+} = require('./cadastroUtils')
+
+// --| Funções auxiliares |--
+
+// Valida a URL da foto que será armazenada no perfil do funcionário
+const validarUrlFoto = (urlFoto) => {
+
+    if (typeof urlFoto !== 'string') {
+        return false
+    }
+
+    const url = urlFoto.trim()
+
+    if (!url || url.length > 255) {
+        return false
+    }
+
+    try {
+
+        const endereco = new URL(url)
+
+        return ['http:', 'https:'].includes(endereco.protocol)
+
+    } catch (error) {
+
+        return false
+    }
+}
+
+// Remove todos os registros vinculados se o convite não puder ser concluído
+const removerCadastroFuncionario = async (idUsuario) => {
+
+    await conexao.transaction(async (transacao) => {
+
+        await recuperacaoDAO.excluirPorUsuario(idUsuario, transacao)
+        await credencialDAO.excluirPorUsuario(idUsuario, transacao)
+        await funcionarioDAO.excluirPorUsuario(idUsuario, transacao)
+        await usuarioDAO.excluirPorId(idUsuario, transacao)
+    })
+}
+
+// --| Cadastro de funcionário |--
+
+const cadastrarFuncionario = async (request) => {
+
+    // Obtém os dados enviados pelo administrador autenticado
+    const dados = request.body || {}
+
+    const erroValidacao = validarDadosFuncionario(dados)
+
+    if (erroValidacao) {
+        return criarErroValidacao(erroValidacao)
+    }
+
+    // Valida a URL da foto, pois a tabela exige uma imagem para o funcionário
+    const urlFoto = typeof dados.url_foto === 'string'
+        ? dados.url_foto.trim()
+        : ''
+
+    if (!validarUrlFoto(urlFoto)) {
+        return criarResposta('DADOS_INVALIDOS', {}, 'url_foto')
+    }
+
+    // Um administrador só pode cadastrar funcionários se possuir vínculo institucional ativo
+    const idAdministrador = request.usuarioAutenticado && Number(request.usuarioAutenticado.id)
+
+    if (!Number.isSafeInteger(idAdministrador) || idAdministrador <= 0) {
+        return criarResposta('NAO_AUTORIZADO')
+    }
+
+    try {
+
+        const vinculoAdministrador = await usuarioDAO.buscarVinculoAdministradorInstituicao(idAdministrador)
+
+        if (!vinculoAdministrador || Number(vinculoAdministrador.ativo) !== 1) {
+            return criarResposta('NAO_AUTORIZADO')
+        }
+
+    } catch (error) {
+
+        return criarResposta('ERRO_INTERNO')
+    }
+
+    const email = normalizarEmail(dados.email)
+    const idCargo = Number(dados.id_cargo)
+
+    const codigo = gerarCodigoNumerico()
+    const codigoHash = await bcrypt.hash(codigo, 12)
+
+    const agora = new Date()
+    const expiracao = new Date(agora.getTime() + TEMPO_CODIGO_MINUTOS * 60 * 1000)
+
+    let idUsuario = null
+
+    try {
+
+        // Verifica o e-mail antes de criar a conta
+        const contaExistente = await usuarioDAO.buscarPorEmail(email)
+
+        if (contaExistente) {
+            throw criarErro('EMAIL_DUPLICADO', 'E-mail já cadastrado.')
+        }
+
+        // Busca o perfil de funcionário
+        const perfil = await perfilDAO.buscarIdPorNome(PERFIL_FUNCIONARIO)
+
+        if (!perfil) {
+            throw criarErro('CONFIGURACAO_AUSENTE', 'O perfil Funcionário não está cadastrado.')
+        }
+
+        // Verifica se o cargo informado existe
+        const cargo = await cargoDAO.buscarPorId(idCargo)
+
+        if (!cargo) {
+            return criarResposta('DADOS_INVALIDOS', {}, 'id_cargo')
+        }
+
+        // Cria o usuário pendente
+        idUsuario = await usuarioDAO.inserirUsuario({
+
+            nome: dados.nome.trim(),
+            email,
+            data_de_cadastro: dataCadastro(),
+            status_conta: 0,
+            id_tipo_perfil: perfil.id
+        })
+
+        // Provisiona a credencial e o perfil funcional, incluindo a foto
+        await funcionarioDAO.executarPrimeiroAcesso(
+            idUsuario,
+            null,
+            idCargo,
+            urlFoto
+        )
+
+        // Registra o código de convite após o provisionamento do perfil
+        await conexao.transaction(async (transacao) => {
+
+            await recuperacaoDAO.invalidarPendentes(idUsuario, transacao, agora)
+
+            await recuperacaoDAO.inserirRecuperacao({
+
+                codigo_hash: codigoHash,
+                criado_em: agora,
+                expira_em: expiracao,
+                usado_em: null,
+                finalidade: 'primeiro_acesso',
+                canal: 'email',
+                id_usuario: idUsuario
+
+            }, transacao)
+        })
+
+        // Envia o e-mail depois que os registros foram persistidos
+        await enviarConviteFuncionario({
+            email,
+            nome: dados.nome.trim(),
+            codigo
+        })
+
+        // Busca os dados do usuário cadastrado
+        const usuario = await usuarioDAO.buscarPorId(idUsuario)
+
+        return criarResposta('CADASTRO_FUNCIONARIO', {
+
+            ...dadosPublicosUsuario(usuario),
+            convite_enviado: true,
+            validade_codigo_minutos: TEMPO_CODIGO_MINUTOS
+
+        }, undefined)
+
+    } catch (error) {
+
+        // A falha em qualquer etapa não mantém uma conta parcialmente cadastrada
+        if (idUsuario) {
+
+            try {
+
+                await removerCadastroFuncionario(idUsuario)
+
+            } catch (erroLimpeza) {
+
+                console.error('[Bloom][limpeza_cadastro_funcionario] FALHA_AO_REMOVER_REGISTROS')
+            }
+        }
+
+        return responderErroCadastro(error, 'cadastro_funcionario')
+    }
+}
+
+module.exports = { cadastrarFuncionario }

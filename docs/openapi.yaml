@@ -1,0 +1,412 @@
+openapi: 3.0.3
+info:
+  title: Bloom - API de Autenticacao
+  version: 3.0.0
+  description: >-
+    API de autenticacao do Bloom. O cadastro do administrador institucional e
+    restrito a integracao servidor-servidor com a API Instituicao.
+servers:
+  - url: http://localhost:8080/v1/bloom/autenticacao
+    description: Ambiente local
+  - url: https://SEU_HOST/v1/bloom/autenticacao
+    description: Ambiente publicado (substitua SEU_HOST)
+tags:
+  - name: Cadastro
+  - name: Integracao institucional
+  - name: Login
+  - name: Sessao
+  - name: Recuperacao de senha
+paths:
+  /cadastro/aluno:
+    post:
+      tags: [Cadastro]
+      summary: Cadastrar aluno
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CadastroAluno'
+      responses:
+        '201':
+          description: Cadastro realizado
+        '400':
+          description: Dados invalidos ou senha fora da politica
+        '409':
+          description: E-mail ja cadastrado
+  /cadastro/adm/funcionario:
+    post:
+      tags: [Cadastro]
+      summary: Cadastrar funcionario por administrador institucional
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nome, email, id_cargo]
+              properties:
+                nome:
+                  type: string
+                  maxLength: 150
+                email:
+                  type: string
+                  format: email
+                id_cargo:
+                  type: integer
+                  minimum: 1
+      responses:
+        '201':
+          description: Funcionario provisionado e convite enviado
+        '401':
+          description: Sessao ausente ou invalida
+        '403':
+          description: Administrador sem vinculo institucional ativo
+  /cadastro/social:
+    post:
+      tags: [Cadastro]
+      summary: Criar ou vincular conta social
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider:
+                  type: string
+                  enum: [Google, Facebook]
+                id_token:
+                  type: string
+                  description: Obrigatorio para Google
+                access_token:
+                  type: string
+                  description: Obrigatorio para Facebook
+      responses:
+        '201':
+          description: Conta social criada
+        '400':
+          description: Dados sociais invalidos
+  /integracao/instituicao/administradores:
+    post:
+      tags: [Integracao institucional]
+      summary: Criar administrador institucional pendente
+      description: >-
+        Uso exclusivo do servidor da API Instituicao. Cria usuario e credencial
+        padrao com status_conta igual a 0. A conta nao pode autenticar ate que
+        exista vinculo principal ativo e a rota de ativacao seja chamada.
+      security:
+        - bloomServiceKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, senha, confirmar_senha]
+              properties:
+                nome:
+                  type: string
+                  maxLength: 150
+                  description: Nome do responsavel. Alternativamente, pode ser enviado nome_completo.
+                nome_completo:
+                  type: string
+                  maxLength: 150
+                  description: Alias aceito para nome.
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                senha:
+                  type: string
+                  minLength: 8
+                  description: Uma letra, um numero, uma maiuscula e um simbolo; maximo 72 bytes UTF-8.
+                confirmar_senha:
+                  type: string
+                  description: Obrigatorio e deve ser igual a senha.
+              oneOf:
+                - required: [nome]
+                - required: [nome_completo]
+      responses:
+        '201':
+          description: Conta pendente criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RespostaCadastroInstitucionalPendente'
+        '400':
+          description: Dados invalidos
+        '403':
+          description: Chave de integracao invalida ou ausente
+        '409':
+          description: E-mail ja cadastrado
+        '503':
+          description: Chave de integracao nao configurada
+  /integracao/instituicao/administradores/{idUsuario}/ativar:
+    patch:
+      tags: [Integracao institucional]
+      summary: Ativar administrador apos o commit institucional
+      description: So ativa se tbl_administrador_instituicao possuir vinculo ativo e principal. A chamada pode ser repetida.
+      security:
+        - bloomServiceKey: []
+      parameters:
+        - $ref: '#/components/parameters/idUsuario'
+      responses:
+        '200':
+          description: Administrador ativado
+        '403':
+          description: Chave de integracao invalida ou ausente
+        '404':
+          description: Administrador nao encontrado
+        '409':
+          description: Vinculo principal ainda nao esta ativo
+        '503':
+          description: Chave de integracao nao configurada
+  /integracao/instituicao/administradores/{idUsuario}/pendente:
+    delete:
+      tags: [Integracao institucional]
+      summary: Cancelar conta pendente sem vinculo institucional
+      description: Acao compensatoria para falha antes do commit do cadastro institucional. Recusa contas ativas ou ja vinculadas.
+      security:
+        - bloomServiceKey: []
+      parameters:
+        - $ref: '#/components/parameters/idUsuario'
+      responses:
+        '200':
+          description: Conta pendente cancelada
+        '403':
+          description: Chave de integracao invalida ou ausente
+        '404':
+          description: Administrador nao encontrado
+        '409':
+          description: Conta ja ativa ou com vinculo institucional
+        '503':
+          description: Chave de integracao nao configurada
+  /login:
+    post:
+      tags: [Login]
+      summary: Entrar com e-mail e senha
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, senha]
+              properties:
+                email:
+                  type: string
+                  format: email
+                senha:
+                  type: string
+                  description: Senhas preexistentes continuam aceitas, mesmo que nao atendam a nova politica.
+      responses:
+        '200':
+          description: Sessao iniciada
+        '401':
+          description: Credenciais invalidas ou conta inativa
+  /login/social:
+    post:
+      tags: [Login]
+      summary: Entrar com Google ou Facebook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider]
+              properties:
+                provider:
+                  type: string
+                  enum: [Google, Facebook]
+                id_token:
+                  type: string
+                access_token:
+                  type: string
+      responses:
+        '200':
+          description: Sessao social iniciada
+        '401':
+          description: Token social invalido
+  /me:
+    get:
+      tags: [Sessao]
+      summary: Consultar dados da sessao
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Dados do usuario autenticado
+        '401':
+          description: Token ausente ou invalido
+  /refresh-token:
+    post:
+      tags: [Sessao]
+      summary: Renovar tokens de sessao
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: Tokens renovados
+        '401':
+          description: Token de renovacao invalido
+  /refrash-token:
+    post:
+      deprecated: true
+      tags: [Sessao]
+      summary: Alias legado com grafia incorreta
+      description: Mantido temporariamente para compatibilidade com clientes V2. Use /refresh-token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: Tokens renovados
+  /recuperar-senha:
+    post:
+      tags: [Recuperacao de senha]
+      summary: Solicitar codigo de recuperacao ou primeiro acesso
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Resposta neutra para evitar revelar se o e-mail possui conta
+  /recuperar-senha/validar-codigo:
+    post:
+      tags: [Recuperacao de senha]
+      summary: Validar codigo de quatro digitos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, codigo]
+              properties:
+                email:
+                  type: string
+                  format: email
+                codigo:
+                  type: string
+                  pattern: '^\d{4}$'
+      responses:
+        '200':
+          description: Codigo validado; token de redefinicao emitido
+        '400':
+          description: Codigo invalido ou expirado
+  /recuperar-senha/redefinir:
+    post:
+      tags: [Recuperacao de senha]
+      summary: Definir nova senha
+      description: A senha deve ser confirmada e cumprir a politica Bloom V3.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, token_redefinicao, nova_senha, confirmar_nova_senha]
+              properties:
+                email:
+                  type: string
+                  format: email
+                token_redefinicao:
+                  type: string
+                nova_senha:
+                  type: string
+                  minLength: 8
+                  description: Uma letra, um numero, uma maiuscula e um simbolo; maximo 72 bytes UTF-8.
+                confirmar_nova_senha:
+                  type: string
+      responses:
+        '200':
+          description: Senha atualizada
+        '400':
+          description: Senha fora da politica ou confirmacao divergente
+        '401':
+          description: Token invalido, expirado ou utilizado
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    bloomServiceKey:
+      type: apiKey
+      in: header
+      name: X-Bloom-Service-Key
+  parameters:
+    idUsuario:
+      name: idUsuario
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  schemas:
+    CadastroAluno:
+      type: object
+      required: [nome, email, senha]
+      properties:
+        nome:
+          type: string
+          maxLength: 150
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        senha:
+          type: string
+          minLength: 8
+          description: Uma letra, um numero, uma maiuscula e um simbolo; maximo 72 bytes UTF-8.
+    RespostaCadastroInstitucionalPendente:
+      type: object
+      properties:
+        status_code:
+          type: integer
+          example: 201
+        status:
+          type: boolean
+          example: true
+        message:
+          type: string
+        response:
+          type: object
+          properties:
+            id_usuario:
+              type: integer
+              example: 123
+            status_conta:
+              type: string
+              example: pendente
+            ativacao_necessaria:
+              type: boolean
+              example: true

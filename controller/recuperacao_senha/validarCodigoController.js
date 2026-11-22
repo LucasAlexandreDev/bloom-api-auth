@@ -1,0 +1,99 @@
+/******************************************************************************
+ * Objetivo     : validar o código de recuperação e emitir um token exclusivo para redefinição de senha
+ * Desenvolvedor: Lucas Alexandre da Silva
+ * Versão       : 1.0
+ ******************************************************************************/
+
+// --| Imports de bibliotecas |--
+const bcrypt = require('bcryptjs')
+
+// --| Imports de arquivos |--
+const conexao = require('../../model/database_config/knexConfig')
+const usuarioDAO = require('../../model/DAO/usuario/usuario')
+const credencialDAO = require('../../model/DAO/credencial/credencial')
+const tipoLoginDAO = require('../../model/DAO/tipo_login/tipo_login')
+const recuperacaoDAO = require('../../model/DAO/recuperacao_senha/recuperacao_senha')
+const { normalizarEmail, validarEmail, validarCodigo } = require('../modulo/validacao')
+const { emitirTokenRedefinicao } = require('../modulo/seguranca')
+const { criarResposta, criarErroInterno } = require('../modulo/configMessages')
+const { DUMMY_HASH_CODIGO, hashToken, codigoInvalido, contaElegivelParaRedefinicao, finalidadeRecuperacaoValida } = require('./recuperacaoUtils')
+
+// --| Validação do código de recuperação |--
+
+const validarCodigoRecuperacao = async (request) => {
+    const dados = request.body || {}
+    if (!validarEmail(dados.email)) return criarResposta('EMAIL_INVALIDO', {}, 'email')
+    if (!validarCodigo(dados.codigo)) return criarResposta('CODIGO_FORMATO_INVALIDO', {}, 'codigo')
+
+    const email = normalizarEmail(dados.email)
+    const LIMITE_TENTATIVAS_CODIGO = 5
+
+    try {
+        const resultado = await conexao.transaction(async (transacao) => {
+            const usuario = await usuarioDAO.buscarPorEmail(email, transacao, true)
+            if (!usuario) {
+                await bcrypt.compare(dados.codigo, DUMMY_HASH_CODIGO)
+                return { codigo_valido: false }
+            }
+
+            const tipoLogin = await tipoLoginDAO.buscarIdPorTipo('Padrao', transacao)
+            if (!tipoLogin) {
+                throw Object.assign(new Error('Tipo de login nao configurado.'), { code: 'CONFIGURACAO_AUSENTE' })
+            }
+
+            const credencial = await credencialDAO.buscarPorUsuarioETipo(usuario.id, tipoLogin.id, transacao, true)
+            if (!contaElegivelParaRedefinicao(usuario, credencial)) {
+                await bcrypt.compare(dados.codigo, DUMMY_HASH_CODIGO)
+                return { codigo_valido: false }
+            }
+
+            const recuperacao = await recuperacaoDAO.buscarPendenteMaisRecente(usuario.id, transacao, true, new Date())
+            const finalidadeValida = finalidadeRecuperacaoValida(usuario, credencial, recuperacao)
+
+            if (!recuperacao || !finalidadeValida || !/^\$2[aby]\$/.test(String(recuperacao.codigo_hash || ''))) {
+                await bcrypt.compare(dados.codigo, DUMMY_HASH_CODIGO)
+                return { codigo_valido: false }
+            }
+
+            const tentativasAtuais = Number(recuperacao.tentativas || 0)
+            if (tentativasAtuais >= LIMITE_TENTATIVAS_CODIGO) {
+                await recuperacaoDAO.marcarComoUsada(recuperacao.id, transacao)
+                await bcrypt.compare(dados.codigo, DUMMY_HASH_CODIGO)
+                return { codigo_valido: false }
+            }
+
+            const codigoCorreto = await bcrypt.compare(dados.codigo, recuperacao.codigo_hash)
+            if (!codigoCorreto) {
+                await recuperacaoDAO.incrementarTentativas(recuperacao.id, transacao)
+                if (tentativasAtuais + 1 >= LIMITE_TENTATIVAS_CODIGO) {
+                    await recuperacaoDAO.marcarComoUsada(recuperacao.id, transacao)
+                }
+                return { codigo_valido: false }
+            }
+
+            // Emite token exclusivo e substitui o hash do codigo pelo hash do token.
+            const tokenRedefinicao = emitirTokenRedefinicao(usuario.id, recuperacao.id)
+            const novaExpiracao = new Date(Date.now() + tokenRedefinicao.expiresIn * 1000)
+            await recuperacaoDAO.atualizarHashEExpiracao(
+                recuperacao.id,
+                hashToken(tokenRedefinicao.token),
+                novaExpiracao,
+                transacao
+            )
+
+            return {
+                codigo_valido: true,
+                token_redefinicao: tokenRedefinicao.token,
+                expires_in: tokenRedefinicao.expiresIn
+            }
+        })
+
+        if (!resultado.codigo_valido) return codigoInvalido()
+        delete resultado.codigo_valido
+        return criarResposta('CODIGO_VALIDADO', resultado, undefined)
+    } catch (error) {
+        return criarErroInterno(error, 'validar_codigo_recuperacao')
+    }
+}
+
+module.exports = { validarCodigoRecuperacao }
