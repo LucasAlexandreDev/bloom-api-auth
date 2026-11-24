@@ -1,38 +1,39 @@
-/******************************************************************************
- * Objetivo     : validar e cadastrar um aluno usando e-mail e senha
- * Desenvolvedor: Lucas Alexandre da Silva
- * Versão       : 1.0
- ******************************************************************************/
+/*****************************************************************************
+ * Objective  : Arquivo responsável por validar os dados e realizar o cadastro convencional de um aluno utilizando e-mail e senha no Bloom
+ * Development: Lucas Alexandre da Silva
+ * Version    : 1.0
+*****************************************************************************/
 
-// --| Imports de arquivos |--
+// ---| Import dos Arquivos, Módulos e Utilitários |---
 const { validarDadosCadastro }                                                                  = require('../modulo/validacao')
 const { cadastrarContaConvencional, dadosPublicosUsuario, responderErroCadastro, PERFIL_ALUNO } = require('./cadastroUtils')
 const { criarResposta, criarErroValidacao }                                                     = require('../modulo/configMessages')
 
-// --| Cadastro de aluno |--
+// ---| Funções de Controle de Cadastro de Aluno |---
 
+// Função responsável por validar os dados de entrada, criar a conta convencional do aluno e retornar os dados públicos
 const cadastrarAluno = async (request) => {
-    
-    // Obtém os dados enviados pelo cliente
     const dados         = request.body || {}
     const erroValidacao = validarDadosCadastro(dados)
-    
-    if (erroValidacao){
+
+    if (erroValidacao) {
         return criarErroValidacao(erroValidacao)
-    } 
+    }
 
-    // Inicia o cadastro somente depois de validar os campos obrigatórios
+    // Inicia o cadastro somente após a validação completa dos campos obrigatórios
     try {
+        const usuario = await cadastrarContaConvencional({
+            ...dados,
+            perfilNome: PERFIL_ALUNO
+        })
 
-        // Cria usuário e credencial convencional na mesma transação
-        const usuario = await cadastrarContaConvencional({ ...dados, perfilNome: PERFIL_ALUNO })
-        
-        // Retorna somente os dados públicos do aluno criado
         return criarResposta('CADASTRO_REALIZADO', dadosPublicosUsuario(usuario), undefined)
-    
     } catch (error) {
         return responderErroCadastro(error, 'cadastro_aluno')
     }
 }
 
-module.exports = { cadastrarAluno }
+// ---| Export das Funções |---
+module.exports = {
+    cadastrarAluno
+}

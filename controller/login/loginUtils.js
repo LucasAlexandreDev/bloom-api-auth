@@ -1,23 +1,27 @@
-/******************************************************************************
- * Objetivo     : compartilhar a montagem dos dados públicos e do erro de credenciais
- * Desenvolvedor: Lucas Alexandre da Silva
- * Versão       : 1.0
- ******************************************************************************/
+/*****************************************************************************
+ * Objective  : Arquivo responsável por compartilhar a montagem dos dados públicos do usuário e a resposta padronizada de erro de credenciais no Bloom
+ * Development: Lucas Alexandre da Silva
+ * Version    : 1.0
+*****************************************************************************/
 
-// --| Imports de arquivos |--
+// ---| Import dos Arquivos e Módulos |---
 const { criarResposta } = require('../modulo/configMessages')
 
-const dadosPublicosUsuario = (usuario) => ({
+// ---| Funções Auxiliares Compartilhadas de Autenticação |---
 
-    id         : Number(usuario.id),
-    nome       : usuario.nome,
-    email      : usuario.email,
-    tipo_perfil: usuario.tipo_perfil
+// Função responsável por extrair e formatar apenas os dados públicos seguros do usuário autenticado
+const dadosPublicosUsuario = (usuario) => ({
+    id          : Number(usuario.id),
+    nome        : usuario.nome,
+    email       : usuario.email,
+    tipo_perfil : usuario.tipo_perfil
 })
 
+// Função responsável por retornar a resposta padronizada de credenciais inválidas
 const erroCredenciais = () => criarResposta('CREDENCIAIS_INVALIDAS', {}, undefined)
 
-
-module.exports = { 
-    dadosPublicosUsuario, 
-    erroCredenciais }
+// ---| Export das Funções |---
+module.exports = {
+    dadosPublicosUsuario,
+    erroCredenciais
+}

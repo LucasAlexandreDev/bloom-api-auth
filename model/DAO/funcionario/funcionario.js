@@ -1,18 +1,16 @@
-
 /*****************************************************************************
- * Objetivo     : executar operações de persistência do perfil de funcionário
- * Desenvolvedor: Lucas Alexandre da Silva
- * Versão       : 1.1
- *****************************************************************************/
+ * Objective  : Arquivo responsável por executar operações de persistência e provisionamento do perfil de funcionário na tabela tbl_funcionario no Bloom
+ * Development: Lucas Alexandre da Silva
+ * Version    : 1.1
+*****************************************************************************/
 
-// --| Imports de arquivos |--
+// ---| Import dos Arquivos e Configurações |---
 const conexao = require('../../database_config/knexConfig')
 
-// --| Provisionamento do funcionário |--
+// ---| Funções de Persistência e Provisionamento de Funcionário |---
 
-// Provisiona a credencial inicial e o perfil funcional utilizando a Procedure do banco
+// Função responsável por provisionar a credencial inicial e o perfil funcional através da Stored Procedure sp_primeiro_acesso_funcionario
 const executarPrimeiroAcesso = async (idUsuario, senhaHash, idCargo, urlFoto) => {
-
     return conexao.raw(
         'CALL sp_primeiro_acesso_funcionario(?, ?, ?, ?)',
         [
@@ -24,18 +22,14 @@ const executarPrimeiroAcesso = async (idUsuario, senhaHash, idCargo, urlFoto) =>
     )
 }
 
-// --| Exclusão do funcionário |--
-
-// Remove o perfil funcional vinculado ao usuário
+// Função responsável por remover o perfil funcional vinculado ao ID de usuário informado
 const excluirPorUsuario = async (idUsuario, transacao = null) => {
-
     return (transacao || conexao)('tbl_funcionario')
         .where({ id_usuario: idUsuario })
         .del()
 }
 
-// --| Exportação das funções |--
-
+// ---| Export das Funções |---
 module.exports = {
     executarPrimeiroAcesso,
     excluirPorUsuario

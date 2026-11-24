@@ -1,45 +1,55 @@
-/****************************************************************************
- * Objetivo     : compartilhar operacoes de cadastro e integracao institucional
- * Desenvolvedor: Lucas Alexandre da Silva
- * Versao       : 3.0.0
- ****************************************************************************/
+/*****************************************************************************
+ * Objective  : Arquivo responsável por centralizar operações compartilhadas de cadastro convencional, provisionamento institucional e tratamento de erros no Bloom
+ * Development: Lucas Alexandre da Silva
+ * Version    : 3.0.0
+*****************************************************************************/
 
+// ---| Import das Bibliotecas |---
 const bcrypt = require('bcryptjs')
 const crypto = require('crypto')
 
-const conexao = require('../../model/database_config/knexConfig')
-const usuarioDAO = require('../../model/DAO/usuario/usuario')
-const credencialDAO = require('../../model/DAO/credencial/credencial')
-const perfilDAO = require('../../model/DAO/tipo_perfil/tipo_perfil')
-const tipoLoginDAO = require('../../model/DAO/tipo_login/tipo_login')
+// ---| Import dos Arquivos, DAOs, Módulos e Utilitários |---
+const conexao        = require('../../model/database_config/knexConfig')
+const usuarioDAO     = require('../../model/DAO/usuario/usuario')
+const credencialDAO  = require('../../model/DAO/credencial/credencial')
+const perfilDAO      = require('../../model/DAO/tipo_perfil/tipo_perfil')
+const tipoLoginDAO   = require('../../model/DAO/tipo_login/tipo_login')
 const recuperacaoDAO = require('../../model/DAO/recuperacao_senha/recuperacao_senha')
 
 const { normalizarEmail, normalizarTexto, dataCadastro } = require('../modulo/validacao')
-const { criarResposta, criarErroInterno } = require('../modulo/configMessages')
+const { criarResposta, criarErroInterno }                = require('../modulo/configMessages')
 
-const PERFIL_ALUNO = 'Aluno'
+// ---| Constantes de Configuração de Perfil, Autenticação e Códigos |---
+const PERFIL_ALUNO         = 'Aluno'
 const PERFIL_ADMINISTRADOR = 'Administrador'
-const PERFIL_FUNCIONARIO = 'Funcionario'
-const LOGIN_PADRAO = 'Padrao'
+const PERFIL_FUNCIONARIO   = 'Funcionario'
+const LOGIN_PADRAO         = 'Padrao'
 const TEMPO_CODIGO_MINUTOS = 15
 
+// ---| Funções Auxiliares de Apoio, Formatação e Consulta |---
+
+// Função responsável por gerar um código numérico aleatório de 4 dígitos
 const gerarCodigoNumerico = () => crypto.randomInt(0, 10000).toString().padStart(4, '0')
 
+// Função responsável por criar uma instância de erro padronizada com código de negócio
 const criarErro = (code, message) => {
     const error = new Error(message || code)
-    error.code = code
+    error.code  = code
+
     return error
 }
 
+// Função responsável por filtrar e retornar apenas os dados públicos seguros do usuário
 const dadosPublicosUsuario = (usuario) => ({
-    id: Number(usuario.id),
-    nome: usuario.nome,
-    email: usuario.email,
-    tipo_perfil: usuario.tipo_perfil
+    id          : Number(usuario.id),
+    nome        : usuario.nome,
+    email       : usuario.email,
+    tipo_perfil : usuario.tipo_perfil
 })
 
+// Função responsável por buscar os identificadores obrigatórios de perfil e tipo de login no banco
 const obterRegistrosApoio = async (perfilNome, tipoLoginNome, transacao) => {
-    const perfil = await perfilDAO.buscarIdPorNome(perfilNome, transacao)
+    const perfil    = await perfilDAO.buscarIdPorNome(perfilNome, transacao)
     const tipoLogin = await tipoLoginDAO.buscarIdPorTipo(tipoLoginNome, transacao)
 
     if (!perfil || !tipoLogin) {
@@ -49,28 +59,30 @@ const obterRegistrosApoio = async (perfilNome, tipoLoginNome, transacao) => {
     return { perfil, tipoLogin }
 }
 
-// Cadastro convencional de aluno; o fluxo existente por Procedure e preservado.
+// ---| Funções de Cadastro Convencional |---
+
+// Função responsável por cadastrar conta convencional (via Procedure para aluno ou via transação para demais perfis)
 const cadastrarContaConvencional = async ({ nome, email, senha, perfilNome }) => {
     const emailNormalizado = normalizarEmail(email)
-    const senhaHash = await bcrypt.hash(senha, 12)
+    const senhaHash        = await bcrypt.hash(senha, 12)
 
     if (perfilNome === PERFIL_ALUNO) {
         const contaExistente = await usuarioDAO.buscarPorEmail(emailNormalizado)
         if (contaExistente) throw criarErro('EMAIL_DUPLICADO', 'E-mail ja cadastrado.')
 
         const usuario = await usuarioDAO.cadastrarAlunoComProcedure({
-            nome: nome.trim(),
-            email: emailNormalizado,
-            senhaHash
+            nome      : nome.trim(),
+            email     : emailNormalizado,
+            senhaHash : senhaHash
         })
 
         if (!usuario) throw new Error('A Procedure nao retornou o usuario cadastrado.')
 
         return {
-            id: Number(usuario.id),
-            nome: usuario.nome,
-            email: usuario.email,
-            tipo_perfil: usuario.tipo_perfil
+            id          : Number(usuario.id),
+            nome        : usuario.nome,
+            email       : usuario.email,
+            tipo_perfil : usuario.tipo_perfil
         }
     }
 
@@ -79,30 +91,36 @@ const cadastrarContaConvencional = async ({ nome, email, senha, perfilNome }) =>
         if (contaExistente) throw criarErro('EMAIL_DUPLICADO', 'E-mail ja cadastrado.')
 
         const { perfil, tipoLogin } = await obterRegistrosApoio(perfilNome, LOGIN_PADRAO, transacao)
-        const nomeNormalizado = nome.trim()
+        const nomeNormalizado       = nome.trim()
 
         const idUsuario = await usuarioDAO.inserirUsuario({
-            nome: nomeNormalizado,
-            email: emailNormalizado,
-            data_de_cadastro: dataCadastro(),
-            status_conta: 1,
-            id_tipo_perfil: perfil.id
+            nome             : nomeNormalizado,
+            email            : emailNormalizado,
+            data_de_cadastro : dataCadastro(),
+            status_conta     : 1,
+            id_tipo_perfil   : perfil.id
         }, transacao)
 
         await credencialDAO.inserirCredencial({
-            id_usuario: idUsuario,
-            id_tipo_login: tipoLogin.id,
-            senha_hash: senhaHash,
-            id_provedor_externo: null,
-            criado_em: new Date()
+            id_usuario          : idUsuario,
+            id_tipo_login       : tipoLogin.id,
+            senha_hash          : senhaHash,
+            id_provedor_externo : null,
+            criado_em           : new Date()
         }, transacao)
 
-        return { id: idUsuario, nome: nomeNormalizado, email: emailNormalizado, tipo_perfil: perfil.nome }
+        return {
+            id          : idUsuario,
+            nome        : nomeNormalizado,
+            email       : emailNormalizado,
+            tipo_perfil : perfil.nome
+        }
     })
 }
 
-// Reutiliza uma conta institucional pendente quando a chamada anterior foi concluida,
-// mas a resposta HTTP se perdeu. A reutilizacao exige a mesma senha e nenhum vinculo.
+// ---| Funções de Provisionamento, Ativação e Cancelamento Institucional |---
+
+// Função responsável por verificar e reutilizar conta institucional pendente caso a resposta HTTP anterior tenha se perdido
 const buscarAdministradorPendenteReutilizavel = async ({ email, senha }) => {
     const usuario = await usuarioDAO.buscarPorEmail(email)
     if (!usuario) return null
@@ -126,17 +144,15 @@ const buscarAdministradorPendenteReutilizavel = async ({ email, senha }) => {
     return usuario
 }
 
-// Cria o administrador com conta pendente. O login fica bloqueado ate a API Instituicao
-// gravar o vinculo principal em tbl_administrador_instituicao e solicitar a ativacao.
-// Uma repeticao com o mesmo e-mail e senha recupera o mesmo ID se a resposta anterior se perdeu.
+// Função responsável por criar o administrador institucional com conta pendente até a vinculação pela API Instituição
 const cadastrarAdministradorInstitucionalPendente = async ({ nome, email, senha }) => {
     const emailNormalizado = normalizarEmail(email)
-    const senhaHash = await bcrypt.hash(senha, 12)
-    const nomeNormalizado = nome.trim()
+    const senhaHash        = await bcrypt.hash(senha, 12)
+    const nomeNormalizado  = nome.trim()
 
     const cadastroExistente = await buscarAdministradorPendenteReutilizavel({
-        email: emailNormalizado,
-        senha
+        email : emailNormalizado,
+        senha : senha
     })
     if (cadastroExistente) return cadastroExistente
 
@@ -148,44 +164,44 @@ const cadastrarAdministradorInstitucionalPendente = async ({ nome, email, senha 
             const { perfil, tipoLogin } = await obterRegistrosApoio(PERFIL_ADMINISTRADOR, LOGIN_PADRAO, transacao)
 
             const idUsuario = await usuarioDAO.inserirUsuario({
-                nome: nomeNormalizado,
-                email: emailNormalizado,
-                data_de_cadastro: dataCadastro(),
-                status_conta: 0,
-                id_tipo_perfil: perfil.id
+                nome             : nomeNormalizado,
+                email            : emailNormalizado,
+                data_de_cadastro : dataCadastro(),
+                status_conta     : 0,
+                id_tipo_perfil   : perfil.id
             }, transacao)
 
             await credencialDAO.inserirCredencial({
-                id_usuario: idUsuario,
-                id_tipo_login: tipoLogin.id,
-                senha_hash: senhaHash,
-                id_provedor_externo: null,
-                criado_em: new Date()
+                id_usuario          : idUsuario,
+                id_tipo_login       : tipoLogin.id,
+                senha_hash          : senhaHash,
+                id_provedor_externo : null,
+                criado_em           : new Date()
             }, transacao)
 
             return {
-                id: idUsuario,
-                nome: nomeNormalizado,
-                email: emailNormalizado,
-                tipo_perfil: perfil.nome,
-                status_conta: 0
+                id           : idUsuario,
+                nome         : nomeNormalizado,
+                email        : emailNormalizado,
+                tipo_perfil  : perfil.nome,
+                status_conta : 0
             }
         })
     } catch (error) {
-        // Trata inclusive a corrida em que duas chamadas tentam cadastrar o mesmo e-mail.
+        // Trata condição de corrida caso duas chamadas simultâneas tentem cadastrar o mesmo e-mail
         if (error && (error.code === 'EMAIL_DUPLICADO' || error.code === 'ER_DUP_ENTRY' || Number(error.errno) === 1062)) {
             const cadastroReutilizavel = await buscarAdministradorPendenteReutilizavel({
-                email: emailNormalizado,
-                senha
+                email : emailNormalizado,
+                senha : senha
             })
             if (cadastroReutilizavel) return cadastroReutilizavel
         }
+
         throw error
     }
 }
 
-// A ativacao exige vinculo ativo e principal criado previamente pela API Instituicao.
-// A operacao e idempotente: repetir a chamada para uma conta ja ativa e vinculada retorna sucesso.
+// Função responsável por ativar de forma idempotente o administrador institucional após validação do vínculo principal ativo
 const ativarAdministradorInstitucional = async (idUsuario) => {
     return conexao.transaction(async (transacao) => {
         const usuario = await usuarioDAO.buscarPorId(idUsuario, transacao, true)
@@ -194,7 +210,7 @@ const ativarAdministradorInstitucional = async (idUsuario) => {
             throw criarErro('ADMINISTRADOR_NAO_ENCONTRADO', 'Administrador institucional nao encontrado.')
         }
 
-        const vinculo = await usuarioDAO.buscarVinculoAdministradorInstituicao(idUsuario, transacao, true)
+        const vinculo       = await usuarioDAO.buscarVinculoAdministradorInstituicao(idUsuario, transacao, true)
         const vinculoValido = vinculo
             && Number(vinculo.ativo) === 1
             && Number(vinculo.administrador_principal) === 1
@@ -209,12 +225,12 @@ const ativarAdministradorInstitucional = async (idUsuario) => {
         }
 
         await usuarioDAO.atualizarStatusConta(idUsuario, 1, transacao)
+
         return usuarioDAO.buscarPorId(idUsuario, transacao)
     })
 }
 
-// Remove somente uma conta administrativa pendente e ainda sem vinculo institucional.
-// Nunca remove uma conta ativa ou um administrador que ja esteja associado a instituicao.
+// Função responsável por remover de forma segura uma conta administrativa pendente e sem vínculo institucional
 const cancelarAdministradorInstitucionalPendente = async (idUsuario) => {
     return conexao.transaction(async (transacao) => {
         const usuario = await usuarioDAO.buscarPorId(idUsuario, transacao, true)
@@ -236,10 +252,16 @@ const cancelarAdministradorInstitucionalPendente = async (idUsuario) => {
         await credencialDAO.excluirPorUsuario(idUsuario, transacao)
         await usuarioDAO.excluirPorId(idUsuario, transacao)
 
-        return { id_usuario: Number(idUsuario), cadastro_cancelado: true }
+        return {
+            id_usuario         : Number(idUsuario),
+            cadastro_cancelado : true
+        }
     })
 }
 
+// ---| Funções de Tratamento Padronizado de Erros |---
+
+// Função responsável por mapear exceções de cadastro para respostas HTTP padronizadas
 const responderErroCadastro = (error, contexto) => {
     if (error && (error.code === 'EMAIL_DUPLICADO' || error.code === 'ER_DUP_ENTRY' || error.errno === 1062)) {
         return criarResposta('EMAIL_DUPLICADO', {}, 'email')
@@ -252,6 +274,7 @@ const responderErroCadastro = (error, contexto) => {
     return criarErroInterno(error, contexto)
 }
 
+// ---| Export das Constantes e Funções |---
 module.exports = {
     PERFIL_ALUNO,
     PERFIL_ADMINISTRADOR,

@@ -1,32 +1,44 @@
-/******************************************************************************
- * Objetivo     : compartilhar a geração e a validação de hashes usados na recuperação de senha
- * Desenvolvedor: Lucas Alexandre da Silva
- * Versão       : 1.0
- ******************************************************************************/
+/*****************************************************************************
+ * Objective  : Arquivo responsável por compartilhar a geração, comparação segura de hashes e validação de elegibilidade usados na recuperação de senha do Bloom
+ * Development: Lucas Alexandre da Silva
+ * Version    : 1.0
+*****************************************************************************/
 
-// --| Imports de bibliotecas |--
+// ---| Import das Bibliotecas |---
 const crypto = require('crypto')
-const { criarResposta } = require('../modulo/configMessages')
+
+// ---| Import dos Arquivos e Módulos |---
+const { criarResposta }   = require('../modulo/configMessages')
 const { normalizarTexto } = require('../modulo/validacao')
 
-// --| Variáveis e funções auxiliares |--
+// ---| Constantes de Configuração de Recuperação |---
 const TEMPO_CODIGO_MINUTOS = 15
-const DUMMY_HASH_CODIGO = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy'
+const DUMMY_HASH_CODIGO    = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy'
 
+// ---| Funções Auxiliares de Geração e Comparação de Hashes |---
+
+// Função responsável por gerar um código numérico aleatório de 4 dígitos preenchido com zeros à esquerda
 const criarCodigoNumerico = () => crypto.randomInt(0, 10000).toString().padStart(4, '0')
+
+// Função responsável por gerar o hash SHA-256 prefixado de um token de redefinição
 const hashToken = (token) => `sha256:${crypto.createHash('sha256').update(token).digest('hex')}`
 
+// Função responsável por comparar dois hashes em tempo constante para mitigar ataques de timing
 const hashesIguais = (hashArmazenado, hashEsperado) => {
     if (typeof hashArmazenado !== 'string' || typeof hashEsperado !== 'string') return false
+
     const primeiro = Buffer.from(hashArmazenado)
-    const segundo = Buffer.from(hashEsperado)
+    const segundo  = Buffer.from(hashEsperado)
+
     return primeiro.length === segundo.length && crypto.timingSafeEqual(primeiro, segundo)
 }
 
+// Função responsável por retornar a resposta padronizada de código de recuperação inválido
 const codigoInvalido = () => criarResposta('CODIGO_RECUPERACAO_INVALIDO', {}, 'codigo')
 
-// Permite recuperação normal de contas ativas e primeiro acesso de funcionário
-// pendente, desde que a credencial convencional ainda não possua senha definida
+// ---| Funções de Elegibilidade e Finalidade de Redefinição |---
+
+// Função responsável por verificar se a conta é elegível para redefinição (conta ativa ou primeiro acesso de funcionário sem senha definida)
 const contaElegivelParaRedefinicao = (usuario, credencial) => {
     if (!usuario || !credencial) return false
     if (Number(usuario.status_conta) === 1) return true
@@ -36,8 +48,7 @@ const contaElegivelParaRedefinicao = (usuario, credencial) => {
         credencial.senha_hash === null
 }
 
-// Confere a finalidade do codigo, mantendo compatibilidade com convites pendentes
-// da V2 que foram gravados com a finalidade padrao "recuperacao_senha".
+// Função responsável por validar a finalidade do código de recuperação, mantendo compatibilidade com convites legados da V2
 const finalidadeRecuperacaoValida = (usuario, credencial, recuperacao) => {
     if (!recuperacao || !contaElegivelParaRedefinicao(usuario, credencial)) return false
 
@@ -53,6 +64,7 @@ const finalidadeRecuperacaoValida = (usuario, credencial, recuperacao) => {
         && ['primeiro_acesso', 'recuperacao_senha'].includes(recuperacao.finalidade)
 }
 
+// ---| Export das Constantes e Funções |---
 module.exports = {
     TEMPO_CODIGO_MINUTOS,
     DUMMY_HASH_CODIGO,

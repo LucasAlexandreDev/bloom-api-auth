@@ -1,26 +1,24 @@
-/******************************************************************************
- * Objetivo     : autenticar contas convencionais e emitir tokens JWT
- * Desenvolvedor: Lucas Alexandre da Silva
- * Versão       : 1.0
- ******************************************************************************/
+/*****************************************************************************
+ * Objective  : Arquivo responsável por autenticar contas convencionais (e-mail e senha) e emitir o par de tokens JWT no Bloom
+ * Development: Lucas Alexandre da Silva
+ * Version    : 1.0
+*****************************************************************************/
 
-// --| Imports de bibliotecas |--
+// ---| Import das Bibliotecas |---
 const bcrypt = require('bcryptjs')
 
-// --| Imports de arquivos |--
-const usuarioDAO    = require('../../model/DAO/usuario/usuario')
-const credencialDAO = require('../../model/DAO/credencial/credencial')
-
+// ---| Import dos Arquivos, DAOs, Módulos e Utilitários |---
+const usuarioDAO                                = require('../../model/DAO/usuario/usuario')
+const credencialDAO                             = require('../../model/DAO/credencial/credencial')
 const { normalizarEmail, validarEmail }         = require('../modulo/validacao')
 const { emitirParDeTokens }                     = require('../modulo/seguranca')
 const { criarResposta, criarErroInterno }       = require('../modulo/configMessages')
 const { dadosPublicosUsuario, erroCredenciais } = require('./loginUtils')
 
-// --| Login convencional |--
+// ---| Funções de Controle de Autenticação Convencional |---
 
+// Função responsável por validar credenciais, verificar senha com proteção contra timing attack e emitir tokens JWT
 const login = async (request) => {
-
-    // Obtém e valida as credenciais enviadas pelo cliente
     const dados = request.body || {}
 
     if (!validarEmail(dados.email)) {
@@ -32,7 +30,7 @@ const login = async (request) => {
     }
 
     try {
-        // A View consolida usuário, perfil e credencial para a autenticação convencional
+        // Consulta a View consolidada de usuário, perfil e credencial para autenticação convencional
         const email      = normalizarEmail(dados.email)
         const credencial = await credencialDAO.buscarParaLogin(email, 'Padrao')
 
@@ -40,10 +38,8 @@ const login = async (request) => {
 
         if (credencial && typeof credencial.senha_hash === 'string' && /^\$2[aby]\$/.test(credencial.senha_hash)) {
             senhaCorreta = await bcrypt.compare(dados.senha, credencial.senha_hash)
-        
         } else {
-            
-            // Executa uma comparação com hash válido para reduzir diferença temporal em contas inexistentes
+            // Executa comparação simulada com hash bcrypt válido para mitigar diferenças temporais (timing attack)
             await bcrypt.compare(dados.senha, '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy')
         }
 
@@ -51,25 +47,26 @@ const login = async (request) => {
             return erroCredenciais()
         }
 
-        // Recupera o nome público do usuário após validar a credencial pela View
+        // Recupera os dados públicos completos do usuário após validar a credencial
         const usuario = await usuarioDAO.buscarPorId(Number(credencial.id_usuario))
-        
-        if (!usuario || Number(usuario.status_conta) !== 1){
-           return erroCredenciais() 
-        } 
 
-        // Emite os tokens somente após confirmar uma conta ativa e senha correta
+        if (!usuario || Number(usuario.status_conta) !== 1) {
+            return erroCredenciais()
+        }
+
+        // Emite o par de tokens JWT somente após confirmar conta ativa e senha válida
         const tokens = emitirParDeTokens(usuario.id)
 
         return criarResposta('LOGIN_REALIZADO', {
-            
-            usuario: dadosPublicosUsuario(usuario),
-            token  : tokens
+            usuario : dadosPublicosUsuario(usuario),
+            token   : tokens
         }, undefined)
-
     } catch (error) {
         return criarErroInterno(error, 'login_convencional')
     }
 }
 
-module.exports = { login }
+// ---| Export das Funções |---
+module.exports = {
+    login
+}
