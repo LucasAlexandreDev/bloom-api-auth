@@ -4,8 +4,6 @@
  * Version    : 3.0.0
 *****************************************************************************/
 
-// A organização de rotas, controllers e DAOs segue como referência o projeto Locadora de Filmes
-
 // ---| Import das Bibliotecas |---
 require('dotenv').config()
 const express   = require('express')
