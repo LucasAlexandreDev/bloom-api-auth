@@ -12,7 +12,7 @@ const conexao = require('../../database_config/knexConfig')
 // Função responsável por buscar a solicitação de recuperação pendente e válida mais recente de um usuário
 const buscarPendenteMaisRecente = async (idUsuario, transacao = null, bloquear = false, agora = new Date()) => {
     let consulta = (transacao || conexao)('tbl_recuperacao_senha')
-        .select('id', 'codigo_hash', 'criado_em', 'expira_em', 'usado_em', 'id_usuario', 'finalidade', 'tentativas')
+        .select('id', 'codigo_hash', 'criado_em', 'expira_em', 'usado_em', 'id_usuario', 'finalidade', 'tentativas', 'canal')
         .where({ id_usuario: idUsuario })
         .whereNull('usado_em')
         .andWhere('expira_em', '>', agora)
@@ -27,7 +27,7 @@ const buscarPendenteMaisRecente = async (idUsuario, transacao = null, bloquear =
 // Função responsável por buscar uma solicitação específica de recuperação pelo seu ID e ID do usuário
 const buscarPorIdEUsuario = async (id, idUsuario, transacao = null, bloquear = false) => {
     let consulta = (transacao || conexao)('tbl_recuperacao_senha')
-        .select('id', 'codigo_hash', 'criado_em', 'expira_em', 'usado_em', 'id_usuario', 'finalidade', 'tentativas')
+        .select('id', 'codigo_hash', 'criado_em', 'expira_em', 'usado_em', 'id_usuario', 'finalidade', 'tentativas', 'canal')
         .where({
             id         : id,
             id_usuario : idUsuario

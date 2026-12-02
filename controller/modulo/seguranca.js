@@ -76,16 +76,24 @@ const validarDuracao = (valor, nomeVariavel) => {
 // ---| Funções de Emissão e Verificação de Tokens JWT |---
 
 // Função responsável por emitir o par de tokens (access e refresh) com segredos e finalidades independentes
-const emitirParDeTokens = (usuarioId) => {
+const versaoFuncionario = (id, hash) => crypto.createHmac('sha256', obterSegredo('JWT_ACCESS_SECRET')).update(`funcionario:${id}:${hash}`).digest('hex');
+const validarVersaoFuncionario = async (usuario, payload, credencialConsultada) => {
+    if (normalizarTexto(usuario.tipo_perfil) !== 'funcionario') return true;
+    const credencial = credencialConsultada || await require('../../model/DAO/credencial/credencial').buscarParaLogin(usuario.email,'Padrao');
+    return Boolean(credencial?.senha_hash && Number(credencial.status_conta) === 1 && payload.versao_credencial === versaoFuncionario(usuario.id,credencial.senha_hash));
+};
+const emitirParDeTokens = (usuarioId, perfil, senhaHash) => {
     verificarSegredosDiferentes()
 
     const duracaoAccess  = validarDuracao(ACCESS_EXPIRES_IN,  'JWT_ACCESS_EXPIRES_IN')
     const duracaoRefresh = validarDuracao(REFRESH_EXPIRES_IN, 'JWT_REFRESH_EXPIRES_IN')
     const id             = String(usuarioId)
+    const vinculo = normalizarTexto(perfil) === "funcionario" ? {versao_credencial:versaoFuncionario(id,senhaHash)} : {};
 
     const accessToken = jwt.sign(
         {
             sub        : id,
+            ...vinculo,
             tipo_token : 'access',
             jti        : crypto.randomUUID()
         },
@@ -99,6 +107,7 @@ const emitirParDeTokens = (usuarioId) => {
     const refreshToken = jwt.sign(
         {
             sub        : id,
+            ...vinculo,
             tipo_token : 'refresh',
             jti        : crypto.randomUUID()
         },
@@ -174,7 +183,7 @@ const autenticar = async (request, response, next) => {
     try {
         const usuario = await usuarioDAO.buscarPorId(Number(payload.sub))
 
-        if (!usuario || Number(usuario.status_conta) !== 1) {
+        if (!usuario || Number(usuario.status_conta) !== 1 || !await validarVersaoFuncionario(usuario,payload)) {
             return enviarResposta(response, 'CONTA_INATIVA')
         }
 
@@ -213,6 +222,7 @@ const exigirJSON = (request, response, next) => {
 // ---| Export das Funções e Middlewares |---
 module.exports = {
     emitirParDeTokens,
+    validarVersaoFuncionario,
     emitirTokenRedefinicao,
     verificarTokenAcesso,
     verificarTokenRefresh,

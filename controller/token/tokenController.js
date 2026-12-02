@@ -6,7 +6,7 @@
 
 // ---| Import dos Arquivos, DAOs e Módulos |---
 const usuarioDAO                                   = require('../../model/DAO/usuario/usuario')
-const { verificarTokenRefresh, emitirParDeTokens } = require('../modulo/seguranca')
+const { verificarTokenRefresh, emitirParDeTokens, validarVersaoFuncionario } = require('../modulo/seguranca')
 const { criarResposta, criarErroInterno }          = require('../modulo/configMessages')
 
 // ---| Funções de Controle de Renovação de Sessão JWT |---
@@ -39,12 +39,16 @@ const renovarToken = async (request) => {
         // Confere se a conta vinculada ao token permanece ativa no banco de dados
         const usuario = await usuarioDAO.buscarPorId(Number(payload.sub))
 
-        if (!usuario || Number(usuario.status_conta) !== 1) {
+        if (!usuario || Number(usuario.status_conta) !== 1 || !await validarVersaoFuncionario(usuario,payload)) {
             return criarResposta('TOKEN_REFRESH_CONTA_INATIVA', {}, undefined)
         }
 
         // Emite um novo par de tokens (access e refresh) para prolongar a sessão
-        const tokens = emitirParDeTokens(usuario.id)
+        const funcionario = String(usuario.tipo_perfil).toLowerCase() === 'funcionario';
+        const credencial = funcionario ? await require('../../model/DAO/credencial/credencial').buscarParaLogin(usuario.email,'Padrao') : null;
+        // Do not mint a session tied to a new credential from a stale refresh token.
+        if (funcionario && (!credencial?.senha_hash || !await validarVersaoFuncionario(usuario,payload,credencial))) return criarResposta('TOKEN_REFRESH_CONTA_INATIVA');
+        const tokens = emitirParDeTokens(usuario.id,usuario.tipo_perfil,credencial?.senha_hash)
 
         return criarResposta('TOKENS_RENOVADOS', {
             usuario: {

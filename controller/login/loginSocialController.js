@@ -69,6 +69,7 @@ const loginSocial = async (request) => {
         }
 
         // Emite o par de tokens JWT para a sessão autenticada
+        if (String(usuario.tipo_perfil).toLowerCase() === 'funcionario') return criarResposta('NAO_AUTORIZADO');
         const tokens = emitirParDeTokens(usuario.id)
 
         return criarResposta('LOGIN_SOCIAL_REALIZADO', {

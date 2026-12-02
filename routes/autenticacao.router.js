@@ -84,6 +84,11 @@ router.delete(
     }
 )
 
+router.post('/cadastro/adm/funcionario/:idFuncionario/codigo', limiteCadastro, exigirJSON, autenticar, exigirPerfil('Administrador'), async (request,response) => {
+    const resultado = await require('../controller/recuperacao_senha/acessoFuncionarioController').gerarNovoCodigo(request);
+    return response.status(resultado.status_code).json(resultado);
+});
+
 // ---| Endpoints de Cadastro |---
 
 // Rota responsável por realizar o cadastro convencional de um novo aluno

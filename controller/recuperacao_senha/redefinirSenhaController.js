@@ -84,6 +84,10 @@ const redefinirSenha = async (request) => {
             return criarResposta('TOKEN_REDEFINICAO_USADO', {}, undefined)
         }
 
+        if (Number(usuario.status_conta) === 0) {
+            const vinculo = await require('../../model/database_config/knexConfig')('tbl_funcionario_instituicao as v').join('tbl_funcionario as f','f.id','v.id_funcionario').where({'f.id_usuario':usuario.id,'v.ativo':1}).first('v.id');
+            if (!vinculo) return criarResposta('TOKEN_REDEFINICAO_USADO', {}, undefined);
+        }
         const recuperacao      = await recuperacaoDAO.buscarPorIdEUsuario(recuperacaoId, usuario.id)
         const finalidadeValida = finalidadeRecuperacaoValida(usuario, credencial, recuperacao)
 

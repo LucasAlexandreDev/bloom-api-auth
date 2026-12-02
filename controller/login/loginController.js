@@ -25,7 +25,7 @@ const login = async (request) => {
         return criarResposta('EMAIL_INVALIDO', {}, 'email')
     }
 
-    if (typeof dados.senha !== 'string' || dados.senha.length === 0) {
+    if (typeof dados.senha !== 'string' || dados.senha.length === 0 || Buffer.byteLength(dados.senha,'utf8') > 72) {
         return criarResposta('SENHA_OBRIGATORIA', {}, 'senha')
     }
 
@@ -34,6 +34,11 @@ const login = async (request) => {
         const email      = normalizarEmail(dados.email)
         const credencial = await credencialDAO.buscarParaLogin(email, 'Padrao')
 
+        if (credencial && Number(credencial.status_conta) === 0 && String(credencial.nome_perfil).toLowerCase() === 'funcionario') {
+            const resultado = await require('../recuperacao_senha/validarCodigoController').validarCodigoRecuperacao({body:{email,codigo:dados.senha}},true);
+            if (!resultado.status) return erroCredenciais();
+            return criarResposta('LOGIN_REALIZADO', {troca_senha_obrigatoria:true,email,token_redefinicao:resultado.response.token_redefinicao,expires_in:resultado.response.expires_in});
+        }
         let senhaCorreta = false
 
         if (credencial && typeof credencial.senha_hash === 'string' && /^\$2[aby]\$/.test(credencial.senha_hash)) {
@@ -55,7 +60,7 @@ const login = async (request) => {
         }
 
         // Emite o par de tokens JWT somente após confirmar conta ativa e senha válida
-        const tokens = emitirParDeTokens(usuario.id)
+        const tokens = emitirParDeTokens(usuario.id, usuario.tipo_perfil, credencial.senha_hash)
 
         return criarResposta('LOGIN_REALIZADO', {
             usuario : dadosPublicosUsuario(usuario),

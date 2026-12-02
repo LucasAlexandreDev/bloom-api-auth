@@ -92,13 +92,14 @@ const enviarEmail = async ({ para, assunto, html, texto }) => {
     const { transportador, remetente } = obterTransportador()
 
     try {
-        await transportador.sendMail({
+        const info = await transportador.sendMail({
             from    : remetente,
             to      : para,
             subject : assunto,
             html    : html,
             text    : texto
         })
+        if (!info.accepted?.length) throw new Error("SMTP recusou destinatario")
     } catch (error) {
         const erro = new Error('Não foi possível enviar um e-mail transacional.')
         erro.code  = 'EMAIL_ENVIO_FALHOU'
@@ -110,21 +111,21 @@ const enviarEmail = async ({ para, assunto, html, texto }) => {
 // ---| Funções Específicas de Envio Transacional |---
 
 // Função responsável por enviar o e-mail de convite com código temporário de primeiro acesso para funcionário
-const enviarConviteFuncionario = async ({ email, nome, codigo }) => {
+const enviarConviteFuncionario = async ({ email, nome, codigo, validadeMinutos = 15 }) => {
     const html = montarTemplate({
-        titulo    : 'Seu primeiro acesso ao Bloom',
+        titulo    : 'Seu acesso institucional ao Bloom',
         saudacao  : nome,
-        descricao : 'Seu acesso à plataforma Bloom foi preparado. Utilize o código abaixo na etapa de recuperação de senha para validar seu primeiro acesso e cadastrar uma senha pessoal.',
+        descricao : 'Seu acesso à plataforma Bloom foi preparado. Entre no Bloom Instituição com seu e-mail cadastrado e digite o código abaixo no campo de senha. Em seguida, escolha uma nova senha pessoal.',
         codigo    : codigo,
-        validade  : 'O código expira em 15 minutos e pode ser utilizado uma única vez.',
+        validade  : `O código expira em ${validadeMinutos} minutos e pode ser utilizado uma única vez.`,
         rodape    : 'Se você não esperava este convite, entre em contato com o administrador responsável pelo seu cadastro.'
     })
 
     return enviarEmail({
         para    : email,
-        assunto : 'Bloom | Convite para primeiro acesso',
+        assunto : 'Bloom | Código de acesso institucional',
         html    : html,
-        texto   : `Olá, ${nome}. Seu código de primeiro acesso ao Bloom é ${codigo}. Ele expira em 15 minutos.`
+        texto   : `Olá, ${nome}. Entre com ${email} e use ${codigo} como senha temporária. Escolha uma nova senha. O código expira em ${validadeMinutos} minutos.`
     })
 }
 

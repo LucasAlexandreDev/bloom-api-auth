@@ -22,12 +22,13 @@ const { criarResposta, criarErroValidacao }                      = require('../m
 
 const {
     PERFIL_FUNCIONARIO,
-    TEMPO_CODIGO_MINUTOS,
-    gerarCodigoNumerico,
+
     criarErro,
     dadosPublicosUsuario,
     responderErroCadastro
 } = require('./cadastroUtils')
+
+const {gerarCodigo: gerarCodigoNumerico, VALIDADE_MINUTOS: TEMPO_CODIGO_MINUTOS} = require('../recuperacao_senha/acessoFuncionarioController');
 
 // ---| Funções Auxiliares de Validação e Limpeza |---
 
@@ -156,7 +157,7 @@ const cadastrarFuncionario = async (request) => {
                 expira_em   : expiracao,
                 usado_em    : null,
                 finalidade  : 'primeiro_acesso',
-                canal       : 'email',
+                canal       : 'email_pendente',
                 id_usuario  : idUsuario
             }, transacao)
         })
@@ -165,8 +166,9 @@ const cadastrarFuncionario = async (request) => {
         await enviarConviteFuncionario({
             email  : email,
             nome   : dados.nome.trim(),
-            codigo : codigo
+            codigo : codigo, validadeMinutos: TEMPO_CODIGO_MINUTOS
         })
+        await conexao('tbl_recuperacao_senha').where({id_usuario:idUsuario,canal:'email_pendente'}).whereNull('usado_em').update({canal:'email'})
 
         // Busca os dados atualizados do usuário cadastrado para retorno público
         const usuario = await usuarioDAO.buscarPorId(idUsuario)
